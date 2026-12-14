@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: resume
+      POSTGRES_USER: resume
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U resume -d resume"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    image: ${APP_IMAGE:-job-resume-ai:local}
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      APP_DATABASE_URL: postgresql+psycopg://resume:${POSTGRES_PASSWORD}@db:5432/resume
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
+      APP_REGISTRATION_ENABLED: ${APP_REGISTRATION_ENABLED:-false}
+      APP_INVITE_CODE: ${APP_INVITE_CODE:-}
+      APP_MODEL_BASE_URL: ${APP_MODEL_BASE_URL:-}
+      APP_MODEL_API_KEY: ${APP_MODEL_API_KEY:-}
+      APP_MODEL_NAME: ${APP_MODEL_NAME:-}
+      APP_MODEL_PROVIDER_NOTICE: ${APP_MODEL_PROVIDER_NOTICE:-未配置模型服务}
+      APP_DAILY_USER_LIMIT: ${APP_DAILY_USER_LIMIT:-5}
+      APP_DAILY_GLOBAL_LIMIT: ${APP_DAILY_GLOBAL_LIMIT:-30}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+volumes:
+  postgres-data:

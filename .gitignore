@@ -1,0 +1,31 @@
+# Local environments and secrets
+.env
+.env.*
+!.env.example
+.venv/
+node_modules/
+
+# Generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+playwright-report/
+test-results/
+
+# Private user files
+/docs/
+uploads/
+*.db
+*.db-journal
+/backend/data/
+
+# Editor and OS files
+.idea/
+.DS_Store
+Thumbs.db
