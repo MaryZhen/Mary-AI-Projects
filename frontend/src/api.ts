@@ -21,6 +21,7 @@ export type Config = {
   daily_limit: number | null;
   trial_enabled?: boolean;
   trial_limit?: number;
+  email_reset_configured?: boolean;
 };
 export type GenerationMetrics = {
   request_id: string;
@@ -116,6 +117,12 @@ const ERROR_TRANSLATIONS_EN: [RegExp, string][] = [
   [/^输入不符合要求/, 'Invalid input. Please check required fields and length limits.'],
   [/^无法连接后端/, 'Cannot reach the backend server. Ensure the service is running and retry.'],
   [/^请求缺少安全标记/, 'Missing security header. Please refresh the page.'],
+  [/^今日当前网络注册次数已达上限/, 'Daily signup limit reached for this network. Please try again tomorrow.'],
+  [/^今日当前网络生成次数已达上限/, 'Daily generation limit reached for this network. Please try again tomorrow.'],
+  [/^重置邮件请求过于频繁/, 'Too many reset email requests. Please try again later.'],
+  [/^请勿重复提交，请 1 分钟后再试/, 'Please wait 1 minute before requesting another reset email.'],
+  [/^重置链接无效或已过期/, 'Reset link is invalid or expired. Please request a new one.'],
+  [/^邮件服务暂时不可用/, 'Email service is temporarily unavailable. Please try again later.'],
   [/^文件不能超过5MB$/, 'File must be 5MB or smaller.'],
 ];
 

@@ -2483,6 +2483,45 @@ input:-webkit-autofill:focus {
   font-family: system-ui, sans-serif;
 }
 
+/* History Tabbed Workbench */
+.history-heading-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.history-search-input {
+  width: 260px;
+  max-width: 100%;
+}
+.history-tabs-card .ant-card-body {
+  padding-top: 8px;
+}
+.history-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.history-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(148, 163, 184, 0.14);
+  color: #CBD5E1;
+}
+.history-tab-count.is-amber {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FCD34D;
+}
+
 @page {
   size: A4;
   margin: 0;

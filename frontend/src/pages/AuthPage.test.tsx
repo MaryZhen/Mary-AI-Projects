@@ -107,4 +107,19 @@ describe('authentication form', { timeout: 15000 }, () => {
     expect(screen.getByText('登录 Job Resume AI')).toBeTruthy();
     expect(document.documentElement.lang).toBe('zh-CN');
   });
+
+  it('supports forgot-password request flow with neutral confirmation copy', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.endsWith('/config')
+        ? { registration_enabled: true, invite_required: false, trial_enabled: true, trial_limit: 2, email_reset_configured: false }
+        : { detail: '如果该邮箱已注册，重置密码链接已发送至您的邮箱，请在有效期内完成重置。' },
+    ), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+
+    renderAuth();
+    fireEvent.click(screen.getByText('忘记密码？'));
+    expect(screen.getByText('通过邮箱找回密码').tagName).toBe('H1');
+    fireEvent.change(screen.getByLabelText('注册邮箱'), { target: { value: 'alice@example.com' } });
+    fireEvent.submit(screen.getByLabelText('注册邮箱').closest('form')!);
+    await waitFor(() => expect(screen.getByText(/如果该邮箱已注册，重置密码链接已发送至您的邮箱/)).toBeTruthy());
+  });
 });

@@ -6,6 +6,8 @@ import { GlobeIcon, SparklesIcon } from '../components/Icons';
 import { useI18n } from '../i18n';
 import '../styles/login.css';
 
+export type AuthViewMode = 'login' | 'register' | 'forgot' | 'reset';
+
 export default function LoginPage({
   mode,
   registrationEnabled,
@@ -17,7 +19,7 @@ export default function LoginPage({
   onTrial,
   children,
 }: {
-  mode: 'login' | 'register';
+  mode: AuthViewMode;
   registrationEnabled: boolean;
   onToggle: () => void;
   trialEnabled?: boolean;
@@ -32,6 +34,36 @@ export default function LoginPage({
     `一键体验，预置示例简历与岗位JD，体验限${trialLimit}次模型生成`,
     `Instant sandbox with sample resume & JD (${trialLimit} AI generations included)`,
   );
+
+  const heading = mode === 'login'
+    ? pick('登录 Job Resume AI', 'Sign in to Job Resume AI')
+    : mode === 'register'
+      ? pick('创建账号', 'Create Account')
+      : mode === 'forgot'
+        ? pick('通过邮箱找回密码', 'Reset Your Password')
+        : pick('设置新密码', 'Set a New Password');
+
+  const tagline = mode === 'forgot'
+    ? pick(
+        <>输入注册邮箱，<span>获取 20 分钟有效的重置链接</span></>,
+        <>Enter your registered email to receive <span>a 20-min reset link</span></>,
+      )
+    : mode === 'reset'
+      ? pick(
+          <>重置完成后，<span>所有旧设备登录会话将自动失效</span></>,
+          <>All existing sessions will be revoked <span>once updated</span></>,
+        )
+      : pick(
+          <>让每一段真实经历，<span>更贴合你的目标岗位</span></>,
+          <>Tailor every real achievement to <span>your target role</span></>,
+        );
+
+  const showFooterToggle = mode === 'forgot' || mode === 'reset' || registrationEnabled;
+  const footerToggleText = mode === 'login'
+    ? pick('还没有账号？去注册', "Don't have an account? Sign up")
+    : mode === 'register'
+      ? pick('已有账号？去登录', 'Already have an account? Sign in')
+      : pick('← 返回登录', '← Back to Sign in');
 
   return <ConfigProvider locale={lang === 'en' ? enUS : zhCN} theme={{
     inherit: false,
@@ -93,22 +125,15 @@ export default function LoginPage({
           <div className="auth-glass-card">
             <div className="auth-card-topline" aria-hidden="true" />
             <div className="auth-card-head">
-              <h1 className="auth-card-title">
-                {mode === 'login' ? pick('登录 Job Resume AI', 'Sign in to Job Resume AI') : pick('创建账号', 'Create Account')}
-              </h1>
+              <h1 className="auth-card-title">{heading}</h1>
               <p className={`auth-card-tagline${lang === 'en' ? ' is-en' : ''}`}>
-                {pick(
-                  <>让每一段真实经历，<span>更贴合你的目标岗位</span></>,
-                  <>Tailor every real achievement to <span>your target role</span></>,
-                )}
+                {tagline}
               </p>
             </div>
             {children}
-            {registrationEnabled && <div className="auth-footer-hint">
+            {showFooterToggle && <div className="auth-footer-hint">
               <button type="button" onClick={onToggle}>
-                {mode === 'login'
-                  ? pick('还没有账号？去注册', "Don't have an account? Sign up")
-                  : pick('已有账号？去登录', 'Already have an account? Sign in')}
+                {footerToggleText}
               </button>
             </div>}
           </div>
