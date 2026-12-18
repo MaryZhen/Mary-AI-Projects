@@ -16,7 +16,11 @@ from app.schemas.drafts import (
 )
 from app.schemas.resume import ResumeResponse
 from app.schemas.structured_resume import ResumeDocument
-from app.services.generation import QuotaExceeded, consume_quota
+from app.services.generation import (
+    QuotaExceeded,
+    client_ip_from_request,
+    consume_quota,
+)
 from app.services.resume_structure import document_text
 from app.services.source_structure import recognize_source
 
@@ -135,7 +139,9 @@ def recognize_draft(
     if len(source.strip()) < 20:
         raise HTTPException(422, "请先上传或粘贴至少20字符的简历原文")
     try:
-        consume_quota(db, user.id, request.app.state.settings)
+        consume_quota(
+            db, user, request.app.state.settings, client_ip_from_request(request)
+        )
         db.commit()
         document = recognize_source(source, generator)
     except QuotaExceeded as exc:

@@ -78,21 +78,36 @@ def document_from_text(text: str) -> ResumeDocument:
     return ResumeDocument.model_validate(data)
 
 
-def document_rows(document: ResumeDocument) -> list[tuple[str, str]]:
+def document_rows(document: ResumeDocument, lang: str = "zh") -> list[tuple[str, str]]:
     rows = []
+    is_en = lang == "en"
+    sep = ": " if is_en else "："
+    skill_sep = "; " if is_en else "；"
 
     def add(text, kind="paragraph"):
         if text.strip():
             rows.append((text, kind))
 
     def labeled(label, value):
-        return f"{label}：{value}" if value.strip() else ""
+        return f"{label}{sep}{value}" if value.strip() else ""
 
     personal = document.personal
     add(personal.name, "name")
-    info = [
-        labeled(label, value)
-        for label, value in [
+    info_fields = (
+        [
+            ("Target Role", personal.headline),
+            ("Experience", personal.work_years),
+            ("Phone", personal.phone),
+            ("Email", personal.email),
+            ("Education", personal.highest_education),
+            ("Location", personal.location),
+            ("Status", personal.job_status),
+            ("Expected City", personal.expected_city),
+            ("Expected Salary", personal.expected_salary),
+            ("Work Type", personal.work_type),
+        ]
+        if is_en
+        else [
             ("求职意向", personal.headline),
             ("工作年限", personal.work_years),
             ("联系电话", personal.phone),
@@ -104,10 +119,11 @@ def document_rows(document: ResumeDocument) -> list[tuple[str, str]]:
             ("期望薪资", personal.expected_salary),
             ("工作类型", personal.work_type),
         ]
-    ]
+    )
+    info = [labeled(label, value) for label, value in info_fields]
     legacy = [item for item in document.summary if item.strip()]
     legacy += (
-        [labeled("专业技能", "；".join(document.skills))]
+        [labeled("Skills" if is_en else "专业技能", skill_sep.join(document.skills))]
         if any(document.skills)
         else []
     )
@@ -117,14 +133,23 @@ def document_rows(document: ResumeDocument) -> list[tuple[str, str]]:
         if any(section.items)
     ]
     if any(info) or any(legacy):
-        add("个人简介", "heading")
+        add("Summary" if is_en else "个人简介", "heading")
         for item in info + legacy:
             add(item)
-    for key, heading in [
-        ("experience", "工作经历"),
-        ("projects", "项目经验"),
-        ("education", "教育经历"),
-    ]:
+    section_defs = (
+        [
+            ("experience", "Experience"),
+            ("projects", "Projects"),
+            ("education", "Education"),
+        ]
+        if is_en
+        else [
+            ("experience", "工作经历"),
+            ("projects", "项目经验"),
+            ("education", "教育经历"),
+        ]
+    )
+    for key, heading in section_defs:
         content = [
             entry
             for entry in getattr(document, key)
@@ -165,26 +190,40 @@ def document_rows(document: ResumeDocument) -> list[tuple[str, str]]:
             elif description or entry.achievements:
                 rows.append(("", "entry-gap"))
             if key == "projects" and entry.organization:
-                add(labeled("所属单位", entry.organization))
-            add(
-                labeled(
+                add(
+                    labeled("Organization" if is_en else "所属单位", entry.organization)
+                )
+            desc_label = (
+                (
+                    "Responsibilities"
+                    if key == "experience"
+                    else "Overview"
+                    if key == "projects"
+                    else "Details"
+                )
+                if is_en
+                else (
                     "工作内容"
                     if key == "experience"
                     else "项目简介"
                     if key == "projects"
-                    else "补充说明",
-                    description,
+                    else "补充说明"
                 )
             )
+            add(labeled(desc_label, description))
             if key != "education":
-                add(labeled("主要业绩", entry.achievements))
+                add(
+                    labeled(
+                        "Key Achievements" if is_en else "主要业绩", entry.achievements
+                    )
+                )
     certificates = [item for item in document.certificates if item.strip()]
     if certificates:
-        add("资格证书", "heading")
+        add("Certificates" if is_en else "资格证书", "heading")
         for item in certificates:
             add(item, "certificate")
     return rows
 
 
-def document_text(document: ResumeDocument) -> str:
-    return "\n".join(text for text, _ in document_rows(document) if text)
+def document_text(document: ResumeDocument, lang: str = "zh") -> str:
+    return "\n".join(text for text, _ in document_rows(document, lang=lang) if text)

@@ -1,4 +1,4 @@
-"""Registration, opaque cookie sessions and logout."""
+"""Registration, guest trial sessions, opaque cookie sessions and logout."""
 
 import hmac
 import secrets
@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, token_hash, verify_password
 from app.dependencies import get_current_user, get_db
-from app.models.entities import LoginSession, User
-from app.schemas.resume import Credentials, UserResponse
+from app.models.entities import LoginSession, Resume, User
+from app.schemas.resume import Credentials, TrialSessionResponse, UserResponse
+from app.services.generation import client_ip_from_request, trial_remaining_today
+from app.services.trial_sample import get_trial_sample
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -51,6 +53,19 @@ def set_session(user: User, request: Request, response: Response, db: Session):
     )
 
 
+def build_user_response(user: User, request: Request, db: Session) -> UserResponse:
+    settings = request.app.state.settings
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        is_guest=bool(user.is_guest),
+        trial_limit=settings.trial_user_limit if user.is_guest else None,
+        trial_remaining=trial_remaining_today(
+            db, user, settings, client_ip_from_request(request)
+        ),
+    )
+
+
 @router.post("/register", response_model=UserResponse, status_code=201)
 def register(
     payload: Credentials,
@@ -75,7 +90,7 @@ def register(
         db.rollback()
         raise HTTPException(409, "无法注册，请检查邮箱或改用登录") from None
     set_session(user, request, response, db)
-    return user
+    return build_user_response(user, request, db)
 
 
 @router.post("/login", response_model=UserResponse)
@@ -87,18 +102,89 @@ def login(
 ):
     check_login_rate(request)
     user = db.scalar(select(User).where(User.email == payload.email))
-    # Perform password work even for an unknown account.
-    stored = user.password_hash if user else request.app.state.dummy_password_hash
+    # Perform password work even for an unknown or guest account.
+    stored = (
+        user.password_hash
+        if (user and not user.is_guest)
+        else request.app.state.dummy_password_hash
+    )
     valid = verify_password(payload.password, stored)
-    if not user or not valid:
+    if not user or user.is_guest or not valid:
         raise HTTPException(401, "邮箱或密码不正确")
     set_session(user, request, response, db)
-    return user
+    return build_user_response(user, request, db)
+
+
+@router.post("/trial", response_model=TrialSessionResponse)
+def start_trial(
+    request: Request,
+    response: Response,
+    reset: bool = False,
+    lang: str = "zh",
+    db: Session = Depends(get_db),
+):
+    check_login_rate(request)
+    settings = request.app.state.settings
+    if not settings.trial_enabled:
+        raise HTTPException(403, "当前未开放免登录体验")
+    sample_lang = "en" if lang == "en" else "zh"
+    sample_title, sample_content, sample_doc, sample_jd = get_trial_sample(sample_lang)
+
+    token = request.cookies.get("session", "")
+    login_row = db.get(LoginSession, token_hash(token)) if token else None
+    existing = (
+        db.get(User, login_row.user_id)
+        if login_row is not None and login_row.expires_at > time.time()
+        else None
+    )
+    if existing is not None and existing.is_guest:
+        user = existing
+    else:
+        if login_row is not None:
+            db.delete(login_row)
+        user = User(
+            email=f"trial-{secrets.token_hex(8)}@trial.local",
+            password_hash="!guest",
+            is_guest=True,
+        )
+        db.add(user)
+        db.flush()
+        set_session(user, request, response, db)
+
+    sample = None
+    if not reset:
+        sample = db.scalar(
+            select(Resume)
+            .where(Resume.user_id == user.id, Resume.confirmed.is_(True))
+            .order_by(Resume.created_at.desc())
+            .limit(1)
+        )
+    if sample is None:
+        sample = Resume(
+            user_id=user.id,
+            title=sample_title,
+            content=sample_content,
+            source_document=sample_doc.model_dump(),
+            confirmed=True,
+        )
+        db.add(sample)
+        db.commit()
+        db.refresh(sample)
+
+    return TrialSessionResponse(
+        user=build_user_response(user, request, db),
+        sample_resume=sample,
+        sample_job_description=sample_jd,
+    )
 
 
 @router.get("/me", response_model=UserResponse)
-def me(user: User = Depends(get_current_user)):
-    return user
+def me(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return build_user_response(user, request, db)
 
 
 @router.post("/logout", status_code=204)

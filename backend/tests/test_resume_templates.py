@@ -4,6 +4,7 @@ import pytest
 from docx import Document
 from docx.oxml.ns import qn
 
+from app.schemas.structured_resume import ResumeDocument
 from app.services.resume_templates import TEMPLATES, export_docx
 from tests.test_mvp import create_draft
 
@@ -105,3 +106,64 @@ def test_items_have_bullets_and_emphasis_without_duplicate_markers(template):
     assert paragraphs[8].runs[0].bold is True
     assert paragraphs[9].style.name == "List Bullet"
     assert paragraphs[10].style.name == "List Bullet"
+
+
+def test_export_english_structured_headings_and_lang_validation(client, resume):
+    structured = ResumeDocument.model_validate(
+        {
+            "personal": {
+                "name": "Alex Chen",
+                "headline": "Staff Frontend Engineer",
+                "phone": "13800000000",
+                "email": "alex@example.com",
+            },
+            "summary": ["10 years building web workbenches."],
+            "skills": ["React", "TypeScript"],
+            "experience": [
+                {
+                    "organization": "Acme Cloud",
+                    "title": "Lead Engineer",
+                    "period": "2022 - Present",
+                    "description": "Led design system rollout",
+                    "achievements": "Cut bundle size by 35%",
+                }
+            ],
+            "projects": [
+                {
+                    "title": "Resume Studio",
+                    "role": "Owner",
+                    "description": "Built structured editor",
+                }
+            ],
+            "education": [
+                {
+                    "organization": "State University",
+                    "major": "CS",
+                    "degree": "B.S.",
+                }
+            ],
+            "certificates": ["AWS SAA"],
+        }
+    )
+    en_doc = Document(BytesIO(export_docx("", "engineer", structured, lang="en")))
+    en_lines = [p.text for p in en_doc.paragraphs]
+    for heading in ("Summary", "Experience", "Projects", "Education", "Certificates"):
+        assert heading in en_lines
+    assert any(line.startswith("Target Role: ") for line in en_lines)
+    assert any(line.startswith("Key Achievements: ") for line in en_lines)
+
+    draft = create_draft(client, resume)
+    assert (
+        client.get(
+            f"/api/generations/{draft['id']}/export",
+            params={"template": "engineer", "lang": "en"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            f"/api/generations/{draft['id']}/export",
+            params={"template": "engineer", "lang": "fr"},
+        ).status_code
+        == 422
+    )

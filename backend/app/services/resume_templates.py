@@ -1,10 +1,11 @@
-"""Five single-column DOCX styles; always render the saved edited text."""
+"""Five distinct single-column DOCX styles; always render the saved edited text."""
 
 import re
 from dataclasses import asdict, dataclass
 from io import BytesIO
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
@@ -37,6 +38,11 @@ class ResumeTemplate:
     name: str
     description: str
     accent: str
+    secondary: str = "475569"
+    surface: str = "F8FAFC"
+    header_style: str = "top-bar"
+    border_style: str = "single"
+    bullet_char: str = "•"
     font_family: str = "Arial"
     font_size: float = 10.5
     heading_size: float = 13
@@ -47,44 +53,95 @@ class ResumeTemplate:
 
 
 TEMPLATES = (
-    ResumeTemplate("professional", "简洁专业", "黑白单栏，清晰通用", "253238"),
+    ResumeTemplate(
+        "professional",
+        "简洁专业",
+        "靛蓝眉条 · 精致左对齐，通用精英风",
+        "1D4ED8",
+        secondary="3B82F6",
+        surface="EFF6FF",
+        header_style="top-bar",
+        border_style="single",
+        bullet_char="▪",
+        font_family="Arial",
+        font_size=10.5,
+        heading_size=12.5,
+        line_spacing=1.28,
+        paragraph_spacing=6,
+        margin_cm=1.9,
+        heading_style="line",
+    ),
     ResumeTemplate(
         "engineer",
         "技术工程师",
-        "深蓝分区，突出技能与项目",
-        "1E4D78",
+        "深海蓝科技横幅 · 突出技术栈与核心业绩",
+        "0284C7",
+        secondary="0F172A",
+        surface="EEF6FF",
+        header_style="dark-banner",
+        border_style="left-bar",
+        bullet_char="▸",
+        font_family="Arial",
+        font_size=10.5,
+        heading_size=12.5,
+        line_spacing=1.26,
+        paragraph_spacing=5.5,
+        margin_cm=1.8,
         heading_style="shade",
     ),
     ResumeTemplate(
         "business",
         "经典商务",
-        "衬线字体，正式稳重",
-        "493D32",
+        "居中衬线鎏金双线 · 投行与管理稳重风",
+        "92400E",
+        secondary="B45309",
+        surface="FEFCE8",
+        header_style="centered-classic",
+        border_style="double",
+        bullet_char="◆",
         font_family="Times New Roman",
-        heading_size=14,
-        line_spacing=1.4,
-        margin_cm=2.3,
+        font_size=10.5,
+        heading_size=13.5,
+        line_spacing=1.38,
+        paragraph_spacing=6,
+        margin_cm=2.2,
+        heading_style="line",
     ),
     ResumeTemplate(
         "modern",
         "现代简约",
-        "青绿标题，轻盈留白",
-        "176554",
-        heading_size=14,
-        paragraph_spacing=8,
-        margin_cm=2.2,
+        "翠绿胶囊标题 · 左侧色带与轻盈呼吸感",
+        "0F766E",
+        secondary="14B8A6",
+        surface="F0FDFA",
+        header_style="left-ribbon",
+        border_style="pill",
+        bullet_char="●",
+        font_family="Arial",
+        font_size=10.5,
+        heading_size=13,
+        line_spacing=1.32,
+        paragraph_spacing=7.5,
+        margin_cm=2.1,
         heading_style="plain",
     ),
     ResumeTemplate(
         "compact",
         "紧凑高效",
-        "缩小间距，适合经历较多的简历",
-        "404952",
+        "碳灰高密分栏眉 · 精炼间距，适合多段经历",
+        "312E81",
+        secondary="18181B",
+        surface="F4F4F5",
+        header_style="split-compact",
+        border_style="single",
+        bullet_char="–",
+        font_family="Arial",
         font_size=10,
         heading_size=11.5,
-        line_spacing=1.1,
-        paragraph_spacing=3,
+        line_spacing=1.14,
+        paragraph_spacing=3.5,
         margin_cm=1.5,
+        heading_style="line",
     ),
 )
 
@@ -96,10 +153,43 @@ def template_catalog():
     }
 
 
+def _set_shading(paragraph, fill_hex: str):
+    properties = paragraph._p.get_or_add_pPr()
+    shade = OxmlElement("w:shd")
+    shade.set(qn("w:val"), "clear")
+    shade.set(qn("w:fill"), fill_hex)
+    properties.append(shade)
+
+
+def _add_border(
+    paragraph,
+    side: str,
+    color_hex: str,
+    size: str = "6",
+    val: str = "single",
+    space: str = "4",
+):
+    properties = paragraph._p.get_or_add_pPr()
+    borders = properties.find(qn("w:pBdr"))
+    if borders is None:
+        borders = OxmlElement("w:pBdr")
+        properties.append(borders)
+    edge = OxmlElement(f"w:{side}")
+    for key, value in {
+        "val": val,
+        "sz": size,
+        "space": space,
+        "color": color_hex,
+    }.items():
+        edge.set(qn("w:" + key), value)
+    borders.append(edge)
+
+
 def export_docx(
     text: str,
     template_id: str = "professional",
     structured: ResumeDocument | None = None,
+    lang: str = "zh",
 ) -> bytes:
     template = next((item for item in TEMPLATES if item.id == template_id), None)
     if template is None:
@@ -131,8 +221,11 @@ def export_docx(
     item_style.paragraph_format.first_line_indent = Cm(-0.3)
     item_style.paragraph_format.space_after = Pt(max(template.paragraph_spacing, 6))
 
+    accent_rgb = RGBColor.from_string(template.accent)
+    secondary_rgb = RGBColor.from_string(template.secondary)
+
     rows = (
-        document_rows(structured)
+        document_rows(structured, lang=lang)
         if structured
         else [
             (
@@ -152,18 +245,64 @@ def export_docx(
         paragraph = document.add_paragraph(style=style_name)
         label = ITEM_LABEL.match(line) if is_item or kind == "paragraph" else None
         if label:
-            paragraph.add_run(line[: label.end()]).bold = True
+            lead = paragraph.add_run(line[: label.end()])
+            lead.bold = True
+            if line[: label.end()].startswith(
+                ("主要业绩", "专业技能", "Key Achievements", "Skills")
+            ):
+                lead.font.color.rgb = accent_rgb
             paragraph.add_run(line[label.end() :])
         else:
             paragraph.add_run(line)
-        if kind in ("name", "subheading", "entry"):
+
+        if kind == "name":
+            run = paragraph.runs[0]
+            run.bold = True
+            run.font.size = Pt(22 if template.header_style != "split-compact" else 19)
+            paragraph.paragraph_format.keep_with_next = True
+            paragraph.paragraph_format.space_before = Pt(0)
+            paragraph.paragraph_format.space_after = Pt(8)
+            if template.header_style == "dark-banner":
+                run.font.color.rgb = RGBColor.from_string("FFFFFF")
+                _set_shading(paragraph, template.secondary)
+                _add_border(paragraph, "bottom", template.accent, size="18", space="8")
+            elif template.header_style == "centered-classic":
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                run.font.color.rgb = RGBColor.from_string("1C1917")
+                _add_border(
+                    paragraph,
+                    "bottom",
+                    template.accent,
+                    size="12",
+                    val="double",
+                    space="6",
+                )
+            elif template.header_style == "left-ribbon":
+                run.font.color.rgb = accent_rgb
+                _add_border(paragraph, "left", template.accent, size="24", space="10")
+            elif template.header_style == "split-compact":
+                run.font.color.rgb = secondary_rgb
+                _add_border(
+                    paragraph, "bottom", template.secondary, size="12", space="4"
+                )
+            else:
+                run.font.color.rgb = RGBColor.from_string("0F172A")
+                _add_border(paragraph, "top", template.accent, size="18", space="8")
+                _add_border(paragraph, "bottom", "CBD5E1", size="4", space="6")
+        elif kind in ("subheading", "entry"):
             paragraph.runs[0].bold = True
+            paragraph.runs[0].font.color.rgb = (
+                secondary_rgb
+                if template.id in ("engineer", "compact")
+                else RGBColor.from_string("111827")
+            )
             paragraph.paragraph_format.keep_with_next = kind != "entry" or (
                 index + 1 < len(rows) and rows[index + 1][1] == "paragraph"
             )
             paragraph.paragraph_format.space_before = Pt(16 if kind == "entry" else 8)
-            if kind == "name":
-                paragraph.runs[0].font.size = Pt(20)
+            if kind == "entry" and template.id in ("modern", "compact"):
+                _set_shading(paragraph, template.surface)
+
         if kind == "entry-gap":
             paragraph.paragraph_format.space_after = Pt(12)
         if kind == "certificate":
@@ -175,24 +314,26 @@ def export_docx(
             if ITEM_MARKER.match(line):
                 paragraph.paragraph_format.left_indent = Cm(0.55)
                 paragraph.paragraph_format.first_line_indent = Cm(-0.3)
+
         if is_heading and template.heading_style != "plain":
-            properties = paragraph._p.get_or_add_pPr()
             if template.heading_style == "shade":
-                shade = OxmlElement("w:shd")
-                shade.set(qn("w:fill"), "EDF2F7")
-                properties.append(shade)
+                _set_shading(paragraph, template.surface)
+                _add_border(paragraph, "left", template.accent, size="18", space="8")
             else:
-                borders = OxmlElement("w:pBdr")
-                bottom = OxmlElement("w:bottom")
-                for key, value in {
-                    "val": "single",
-                    "sz": "6",
-                    "space": "4",
-                    "color": template.accent,
-                }.items():
-                    bottom.set(qn("w:" + key), value)
-                borders.append(bottom)
-                properties.append(borders)
+                border_val = "double" if template.border_style == "double" else "single"
+                border_sz = "8" if template.border_style == "double" else "6"
+                _add_border(
+                    paragraph,
+                    "bottom",
+                    template.accent,
+                    size=border_sz,
+                    val=border_val,
+                    space="4",
+                )
+                if template.id == "professional":
+                    _add_border(
+                        paragraph, "left", template.accent, size="16", space="6"
+                    )
     output = BytesIO()
     document.save(output)
     return output.getvalue()

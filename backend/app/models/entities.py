@@ -3,7 +3,7 @@
 import time
 import uuid
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text, true
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -20,6 +20,9 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(String(256))
+    is_guest: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     quota_day: Mapped[str] = mapped_column(String(10), default="")
     quota_used: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -62,11 +65,19 @@ class Generation(Base):
     revision: Mapped[int] = mapped_column(Integer, default=1)
     error: Mapped[str] = mapped_column(String(200), default="")
     model: Mapped[str] = mapped_column(String(120), default="")
+    metrics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
 
 
 class GlobalQuota(Base):
     __tablename__ = "global_quota"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), default="")
+    used: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class TrialQuota(Base):
+    __tablename__ = "trial_quotas"
+    scope_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     day: Mapped[str] = mapped_column(String(10), default="")
     used: Mapped[int] = mapped_column(Integer, default=0)

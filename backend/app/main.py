@@ -1,5 +1,10 @@
 """Application assembly; serving the built SPA is optional in development."""
 
+import json
+import logging
+import re
+import time
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -16,6 +21,9 @@ from app.routers.generations import router as generation_router
 from app.routers.health import router as health_router
 from app.routers.jobs import router as job_router
 from app.routers.resumes import router as resume_router
+
+REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+telemetry_logger = logging.getLogger("job_resume.telemetry")
 
 
 def create_app(
@@ -39,9 +47,21 @@ def create_app(
 
     @application.middleware("http")
     async def protect_mutations(request: Request, call_next):
+        started = time.perf_counter()
+        incoming_id = request.headers.get("X-Request-ID", "").strip()
+        request_id = (
+            incoming_id
+            if REQUEST_ID_PATTERN.match(incoming_id)
+            else uuid.uuid4().hex[:16]
+        )
+        request.state.request_id = request_id
         length = request.headers.get("content-length", "")
         if length.isdigit() and int(length) > 6 * 1024 * 1024:
-            return JSONResponse({"detail": "请求体超过6MB"}, status_code=413)
+            return JSONResponse(
+                {"detail": "请求体超过6MB"},
+                status_code=413,
+                headers={"X-Request-ID": request_id},
+            )
         # A custom header cannot be sent by cross-site forms. No permissive CORS.
         if request.url.path.startswith("/api/") and request.method not in {
             "GET",
@@ -50,11 +70,28 @@ def create_app(
         }:
             if request.headers.get("X-Requested-With") != "JobResume":
                 return JSONResponse(
-                    {"detail": "请求缺少安全标记，请刷新页面"}, status_code=403
+                    {"detail": "请求缺少安全标记，请刷新页面"},
+                    status_code=403,
+                    headers={"X-Request-ID": request_id},
                 )
         response = await call_next(request)
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        response.headers["X-Request-ID"] = request_id
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+            telemetry_logger.info(
+                json.dumps(
+                    {
+                        "event": "api_request",
+                        "request_id": request_id,
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status": response.status_code,
+                        "duration_ms": duration_ms,
+                    },
+                    ensure_ascii=False,
+                )
+            )
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "DENY"
@@ -70,6 +107,8 @@ def create_app(
             "daily_limit": settings.daily_user_limit
             if settings.quota_enabled
             else None,
+            "trial_enabled": settings.trial_enabled,
+            "trial_limit": settings.trial_user_limit,
         }
 
     for router in [

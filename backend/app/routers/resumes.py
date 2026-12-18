@@ -11,7 +11,11 @@ from app.models.entities import Generation, Resume, User
 from app.repositories.resumes import ResumeRepository
 from app.schemas.resume import ResumeInput, ResumeResponse, StructureInput
 from app.services.documents import MAX_UPLOAD, parse_document
-from app.services.generation import QuotaExceeded, consume_quota
+from app.services.generation import (
+    QuotaExceeded,
+    client_ip_from_request,
+    consume_quota,
+)
 from app.services.source_structure import recognize_source
 
 router = APIRouter(prefix="/resumes", tags=["resumes"])
@@ -46,7 +50,9 @@ def structure_resume(
     snapshot = resume.content
     previous_document = resume.source_document
     try:
-        consume_quota(db, user.id, request.app.state.settings)
+        consume_quota(
+            db, user, request.app.state.settings, client_ip_from_request(request)
+        )
         db.commit()
         document = recognize_source(snapshot, generator)
     except QuotaExceeded as exc:
