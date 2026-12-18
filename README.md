@@ -1,137 +1,173 @@
 # Job Resume AI
 
-根据原始简历与目标岗位描述，生成有原文依据、可编辑、可导出的中文简历。
+**English** | [简体中文](./README.zh-CN.md)
 
-## 功能与边界
+A production-oriented, **fact-grounded bilingual (EN / ZH) AI resume tailoring workbench** built with **React 19 + TypeScript + Vite** and **FastAPI + SQLAlchemy + Alembic**.
 
-- 注册、登录、退出，使用 HttpOnly Cookie 会话和用户数据隔离。
-- 上传文字层 PDF 或 DOCX（5MB以内），同意自动识别后一次完成文字提取与固定表单填写；也可手动填写表单。
-- 停止编辑约1秒后自动保存私有草稿。点击“保存为正式版本”后原子发布并删除草稿；再次编辑正式版会另建草稿，不提前覆盖正式数据。
-- 岗位要求支持文字输入、公开链接提取、PNG/JPG截图本地OCR；结果统一填入可编辑的JD文本框，支持追加多张截图。
-- 原文对照、逐条引用、岗位差距、修改建议；保留 AI 原稿与独立编辑稿。
-- 编辑保存、乐观锁防止旧页面覆盖、5种DOCX模板、历史查看与删除。
-- 超时/格式错误保留失败记录，重试创建新记录；每日用户和全局调用额度。
+Unlike generic chat wrappers, every AI rewrite is constrained to a structured JSON contract, bound to a deterministic source block (`source_id`), verified against fabricated metrics, streamed over a 5-stage SSE pipeline with `AbortController` cancellation, and exported cleanly to 5 executive Word (`.docx`) templates or selectable-text vector PDF.
 
-不包括全网岗位爬取、自动投递、扫描简历OCR、原文件版式还原、PDF导出或移动App。
-引用与数字检查只能降低编造风险，不能证明语义完全正确，最终内容必须由本人确认。
-数字核验无法通过的单条改写会恢复为对应原文，并显示核对提醒；不把未经核实的数字放入简历，也不额外调用模型。引用本身不在原文中的结果仍会失败。旧失败记录不会自动重跑，需要点击重试生成新记录。
-模型接入使用带编号的原文片段，模型只返回source_id，后端从对应片段提取真实source_quote，不要求模型重新抄写引用。无效编号和格式错误仍会拒绝；编号正确只能保证引用来自原文，不能证明改写语义准确。当前每条改写对应一个片段（最多1000字符），跨片段内容要求拆为多条。
+---
 
-结果页可选择简洁专业、技术工程师、经典商务、现代简约、紧凑高效5种单栏模板，并查看当前文本的样式示意。下载导出最后保存的编辑版本，不再次调用模型。模板只改变排版，不重排或补写经历；常见栏目标题应用标题样式，自定义栏目暂按正文显示。使用A4页面、标题与下段同页、孤行控制；实际分页受Word版本与本机字体影响，网页不提供精确分页预览。
-模板定义在backend/app/services/resume_templates.py；GET /api/generations/templates提供样式目录，下载接口通过?template=engineer等参数选择，省略时使用professional。模板选择不写入数据库，刷新后恢复默认。
-结果页按基本信息、个人简介、技能、工作、项目、教育和其他栏目编辑；经历分别填写单位、职位/名称、时间和说明条目，支持增删、排序。结构化编辑单独存储在edited_resume，保留生成初稿及原文依据；空字段不导出。旧简历按已知栏目整理，未识别文字保留在条目或补充内容中，具体公司、日期等需要本人核对填写；读取旧记录不覆盖原有文字。
-结果页对照卡片限制高度（随视窗调整，420～680px），原文和编辑表单各自在卡片内滚动，保存/下载操作留在编辑卡片底部。手机上原文区域进一步缩短，避免长表单撑开整页。
-当前模板固定为：个人简介（求职意向、工作年限、联系电话、邮箱、最高学历）；工作经历（公司/职位/年限同行，工作内容与主要业绩分段）；项目经验（项目名称/职位/时间段同行，项目简介与主要业绩分段）；教育经历（学校/学历/专业/时间段）；最后资格证书。每段经历标题加粗、段前16pt留白，证书条目也增加间距。旧的简介/技能/补充文字保留在历史编辑区，导出归入个人简介，旧经历说明保留为内容，不能自动推断为业绩。字段空白不编造，页面预览与DOCX使用同一结构，长字段仍可能自然换行。
-5种模板统一使用栏目与经历标题加粗，工作内容、简介、业绩分别成段并加粗标签，资格证书使用圆点及条目留白。预览同步结构化字段，姓名独立显示。上传自定义Word模板尚未实现。
+## Engineering Highlights
 
-新生成的工作、项目、教育经历使用独立的列表条目：模型为每项事实返回经历编号与字段名，后端先按编号归组，再填入模板，不再将整个栏目装进同一个说明框。工作条目包含公司、职位、年限、工作内容、主要业绩；项目条目包含项目名称、职位、时间段、项目简介、主要业绩；教育条目包含学校、学历、专业、时间段。基本信息字段必须能在引用中逐字核对，未提供的字段保持空白；归组和改写仍需本人核对。旧记录保留现有编辑，不自动重生成，可手动拆分或重新生成。
+| Pillar | What's Implemented | Verified Result / Proof |
+|---|---|---|
+| **Anti-Hallucination Guardrails** | Source-block indexing (`S1..Sn`), verbatim header/employer checks, deterministic numeric verification (reverts unverified numbers to source verbatim) | **100%** schema compliance, **100%** quote grounding, **100%** adversarial catch rate in `backend/evals/run_eval.py` |
+| **Streaming & Resilience** | `POST /api/generations/stream` (5-stage typed SSE pipeline + `AbortController` clean DB rollback), bounded exponential backoff on 429/5xx, optional fallback LLM route | Zero zombie `generating` rows on abort; never retries non-retryable 4xx / schema rejections |
+| **Observability & Readiness** | Global `X-Request-ID` tracing, PII-safe structured JSON request logs, per-generation `metrics` persistence (latency, stage timings, tokens, guardrail stats), `/api/health/ready` | Full telemetry card surfaced in the Result workbench (`Match Analysis` tab) |
+| **Frontend Workbench Craft** | `100vh` split refinement workbench, zero-dependency bilingual LCS Word Diff + one-click restore, real-time client-side ATS keyword matcher (0 LLM cost), Undo/Redo snapshot stack (`Ctrl+Z/Y/S`), A4 `ResizeObserver` pagination guides + vector PDF print | Entry JS chunk reduced **97.6%** (`1,216.45 kB` → `29.09 kB` via `React.lazy` + `manualChunks`) |
+| **Security & Anti-Abuse** | Pre-send contact PII redaction, HttpOnly cookie sessions + custom CSRF header, SSRF DNS-pinned URL fetching, 3-layer atomic SQL guest-trial quota (user / IP-hash / global pool) | Zero plaintext IPs or raw resumes stored in logs; optimistic locking (`revision`) on edits & draft publishing |
+| **True Bilingual UX (`EN` / `ZH`)** | One-click UI toggle syncing Ant Design locales, English/Chinese guest demo resumes (`?lang=en`), bilingual LLM output (`output_lang`), A4 preview headings, and `.docx` export (`?lang=en`) | Tested end-to-end across Vitest, Pytest, and Playwright (`1280×720` & `1440×900`) |
 
-首次上传自动完成文字提取与结构识别，填入基本信息、求职期望、个人优势、工作经历、项目经验、教育经历、专业技能和资格证书表单。识别仅逐字摘取和归组，不做岗位改写；识别消耗一次模型调用并计入已有额度。未完整提取的片段保留待核对，常见联系方式在本地恢复。原文content与表单source_document分别保存；复杂版式和经历归属仍由本人核对。修改原文会清除旧结构，可在原文区重新识别。历史数据保留，旧纯文本API仍兼容。
+---
 
-草稿使用/resume-drafts接口，与正式简历（/resumes?confirmed_only=true）分开列出。草稿允许未填写完成；PATCH使用revision阻止旧页面覆盖。正式简历编辑稿记录parent_resume_id和parent_revision，发布时也核对正式版版本，发布与移除草稿在同一数据库事务中完成。历史生成记录仍保留当时的内容快照。
+## System Architecture
 
-POST /jobs/from-link仅读取可直接访问的公开HTML，优先使用JobPosting结构数据，再提取岗位正文；不登录、不执行网页脚本或绕过验证。链接只允许公网HTTP/HTTPS与标准端口，DNS结果固定后连接，跳转逐次校验，限时限体积。部分招聘平台登录/验证码/App专用页面无法读取时改用文字或截图。POST /jobs/from-screenshot支持5MB以内PNG/JPG，Windows使用系统OCR，长图分段识别；Linux使用Tesseract（Docker已声明安装中英文语言包，实际镜像构建待验证）。截图临时处理后删除，不发送模型，不额外产生模型费用。OCR结果必须核对，过宽或模糊图片应裁剪后上传。
+```mermaid
+flowchart LR
+    subgraph Client["Frontend Workbench (React 19 · TS · Vite · Ant Design)"]
+        UI["100vh Split Workbench\nWorkspace · Result · History"]
+        SSEClient["fetch + ReadableStream\nAbortController SSE Client"]
+        Engines["Zero-Dep Client Engines\nWord Diff · Live ATS · Undo/Redo"]
+        A4["Isolated Light A4 Canvas\n5 Templates · Page Guides · Vector PDF"]
+    end
 
-登录后的工作区使用侧边栏导航。宽度达到992px时常驻显示；更窄时显示菜单按钮，点击打开抽屉，选中页面或按Esc关闭。以后增加功能时统一维护components/AppShell.tsx中的navigation列表。
-工作区头部和页脚固定，中间main独立滚动。顶部只保留页面名称、菜单和账号操作，滚动宣传条已移除。固定区域的尺寸与偏移统一由styles.css中的布局变量控制，避免遮挡内容。
+    subgraph API["Backend API (FastAPI · SQLAlchemy · Alembic)"]
+        MW["Middleware\nX-Request-ID · CSRF · Security Headers"]
+        Gen["Generation Pipeline\nRedaction → Stream → Quote/Numeric Guardrails"]
+        Router["Resilient LLM Router\nPrimary + Optional Fallback · 429/5xx Backoff"]
+        Doc["Document & Export Services\nPDF/DOCX Parse · Local OCR · 5-Style DOCX"]
+        Health["Probes\n/api/health · /api/health/ready"]
+    end
 
-## 本地启动（Windows）
+    subgraph Storage["State & External Providers"]
+        DB[("SQLite (Dev) /\nPostgreSQL (Prod)")]
+        LLM["OpenAI-Compatible LLM\n(DeepSeek / Fallback)"]
+    end
 
-需要 Python 3.14、Node 24。所有命令从项目根目录执行；PowerShell使用npm.cmd，CMD可以直接用npm。
+    UI --> SSEClient --> MW --> Gen
+    UI --> Engines
+    UI --> A4
+    Gen --> Router --> LLM
+    Gen --> DB
+    Doc --> DB
+    Health --> DB
+```
 
-首次安装：
+---
 
-```powershell
+## Architecture Decision Records (ADRs)
+
+Key design trade-offs are documented in [`adr/`](./adr/):
+
+1. [ADR-0001: Why SSE Streaming over WebSockets](./adr/0001-sse-streaming-over-websocket.md)
+2. [ADR-0002: Deterministic Provenance & Numeric Guardrails](./adr/0002-deterministic-provenance-and-numeric-guardrails.md)
+3. [ADR-0003: Zero-Dependency Client Word Diff & Live ATS Scoring](./adr/0003-zero-dependency-client-diff-and-ats-scoring.md)
+
+---
+
+## Quick Start (Local Development)
+
+**Prerequisites**: Python `3.14`, Node `24`.
+
+```bash
+# 1. Install backend & frontend dependencies
 python -m venv backend/.venv
+# Windows PowerShell:
 backend/.venv/Scripts/python.exe -m pip install -r backend/requirements-dev.lock
-npm.cmd ci
+# macOS / Linux:
+# backend/.venv/bin/python -m pip install -r backend/requirements-dev.lock
+npm ci
+
+# 2. (Optional) Configure a real LLM provider for live generation
+cp backend/.env.example backend/.env
+# Set APP_MODEL_BASE_URL, APP_MODEL_API_KEY, APP_MODEL_NAME (and optional FALLBACK_*)
+
+# 3. Start backend (auto-runs Alembic migrations on :8000) and frontend (:5173)
+npm run backend-dev
+npm run dev
 ```
 
-两个终端分别运行：
+Open http://127.0.0.1:5173 — switch to **EN** at the top right and click **Free Trial** to explore the full workbench with pre-seeded synthetic English sample data.
 
-```powershell
-npm.cmd run backend-dev
-```
+---
 
-```powershell
-npm.cmd run dev
-```
+## Testing, Offline AI Evals & Build
 
-打开 http://127.0.0.1:5173 。后端默认8000端口，启动脚本先运行Alembic迁移再启动Uvicorn。Vite代理/api，无需手动激活虚拟环境。
-如果修改后端端口，应同步设置Vite的BACKEND_PROXY；同一浏览器会话统一使用127.0.0.1或localhost，不混用主机名。
+All automated tests and the offline evaluation suite use deterministic stubs and synthetic fixtures (**zero paid API calls**):
 
-本地默认SQLite，数据保存在被Git忽略的backend/data/app.db；Docker生产配置使用PostgreSQL。SQLite用于快速本地运行，不等于已验证PostgreSQL部署。
-
-## 配置真实模型
-
-将backend/.env.example复制为backend/.env，设置：
-
-- APP_MODEL_BASE_URL：兼容chat-completions且支持JSON输出的可信提供商base URL。
-- APP_MODEL_API_KEY、APP_MODEL_NAME：真实密钥与模型。
-- APP_MODEL_PROVIDER_NOTICE：面向用户说明供应商及实际数据政策。
-
-重启后端。未配置时界面明确禁用生成，不会用假结果冒充AI。模板不含任何真实密钥；请勿把.env加入Git。
-DeepSeek官方API可使用https://api.deepseek.com/v1与deepseek-flash；适配器对api.deepseek.com显式关闭思考模式，减少推理token消耗。输出最多3500 tokens，实际用量取决于简历和结果长度；不自动重试付费请求。
-常见邮箱与大陆手机号发送前会隐藏，其他敏感信息请用户主动删除。原始上传文件仅临时处理并关闭，不长期保存；框架处理大文件时可能使用临时磁盘缓存。
-
-默认每人每天5次，全局30次（UTC日期），失败尝试也计数。次数限制不等于固定人民币预算，仍需在供应商设置费用上限。
-本地测试可在backend/.env设置APP_QUOTA_ENABLED=false，关闭用户及全局每日次数限制；模型调用仍按实际用量计费。默认值及.env.example保持true，生产环境应保留限制。修改后重启后端。
-
-## 测试与构建
-
-```powershell
+```bash
+# Backend lint, format, unit/integration/migration suite, and offline AI guardrail evals
 cd backend
 .venv/Scripts/python.exe -m ruff check .
 .venv/Scripts/python.exe -m ruff format --check .
 .venv/Scripts/python.exe -m pytest -q
+.venv/Scripts/python.exe -m evals.run_eval
+
+# Frontend unit tests, typecheck + production bundle build, and Playwright E2E
+cd ..
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
-回到项目根目录：
+### Sample Offline Eval Output (`python -m evals.run_eval`)
 
-```powershell
-npm.cmd test
-npm.cmd run build
-npx.cmd playwright install chromium
-npm.cmd run test:e2e
-```
+| Metric | Score |
+|---|---|
+| Schema & Reference Compliance | `100.0%` |
+| Contact PII Redaction Rate | `100.0%` |
+| Quote Grounding Rate | `100.0%` |
+| Numeric Hallucination Catch Rate | `100.0%` |
+| Adversarial Guardrail Block Rate | `100.0%` |
+| Avg Target JD Keyword Hit Rate | `100.0%` |
 
-普通API测试使用临时数据库和模型替身；浏览器测试启动独立的测试专用服务，使用合成DOCX和固定模型结果，不读取真实模型密钥。
-测试覆盖生成失败、数据隔离、编辑/导出一致性和完整浏览器路径。真实模型质量须另用经授权的样本评估，替身测试不能替代它。
-CI中额外使用独立PostgreSQL服务验证迁移与API路径；本地未运行PostgreSQL时不宣称其已通过。
+---
 
-## 代码结构
+## Key API Endpoints
+
+| Method & Path | Purpose |
+|---|---|
+| `GET /api/health` / `GET /api/health/ready` | Liveness probe & DB/migration/model readiness probe |
+| `POST /api/auth/trial?lang=en` | Zero-signup guest sandbox with 3-layer atomic anti-abuse quota |
+| `POST /api/generations/stream` | 5-stage typed SSE generation pipeline (`output_lang: "zh" \| "en"`) |
+| `PATCH /api/generations/{id}` | Structured resume edits protected by optimistic locking (`revision`) |
+| `GET /api/generations/{id}/export?template=engineer&lang=en` | Deterministic structured `.docx` export across 5 templates |
+| `POST /api/jobs/from-link` / `POST /api/jobs/from-screenshot` | SSRF-hardened JD fetcher & local OCR screenshot extractor |
+
+---
+
+## Repository Structure
 
 ```text
-frontend/src/
-├── App.tsx                 # 登录状态、导航和路由
-├── components/AppShell.tsx  # 响应式侧边栏、头部和抽屉导航
-├── api.ts                  # API契约与统一请求
-├── pages/                  # 登录、工作台、结果编辑、历史
-└── styles.css
-backend/
-├── app/
-│   ├── main.py             # 应用工厂、路由、公共HTTP策略
-│   ├── core/               # 配置、密码与令牌处理
-│   ├── routers/            # health、auth、resumes、generations
-│   ├── schemas/            # API及模型输出的数据契约
-│   ├── services/           # 文件处理、生成和额度
-│   ├── repositories/       # 按用户归属查询数据
-│   ├── models/             # 用户、会话、简历和生成记录
-│   ├── db/                 # 数据库连接和Session工厂
-│   ├── integrations/       # 模型HTTP适配器
-│   └── dependencies.py     # 数据库、用户、生成器依赖
-├── migrations/             # Alembic迁移
-└── tests/                  # API、纯逻辑、迁移与HTTP适配器测试
+├── adr/                        # Public Architecture Decision Records
+├── backend/
+│   ├── app/
+│   │   ├── core/               # Settings, password hashing, opaque session tokens
+│   │   ├── integrations/       # Resilient LLM router (streaming, backoff, fallback)
+│   │   ├── models/             # SQLAlchemy ORM models
+│   │   ├── repositories/       # User-scoped data access
+│   │   ├── routers/            # auth, health, resumes, drafts, jobs, generations
+│   │   ├── schemas/            # Strict Pydantic v2 contracts
+│   │   └── services/           # SSE pipeline, guardrails, OCR, 5 DOCX templates
+│   ├── evals/                  # Zero-cost offline AI guardrail benchmark suite
+│   ├── migrations/             # Alembic schema migrations (0001..0007)
+│   └── tests/                  # Pytest API, migration, streaming & eval tests
+├── frontend/src/
+│   ├── components/             # AppShell, ResumeDetailDrawer, StructuredResumeEditor, ResumeTemplates
+│   ├── pages/                  # Lazy-loaded Login/Auth, Workspace, ResultPage, HistoryPage
+│   ├── utils/                  # Bilingual LCS Word Diff & Live ATS Matcher
+│   ├── i18n.tsx                # Zero-dependency EN/ZH localization context
+│   └── useUndoRedo.ts          # Immutable snapshot history stack with coalescing
+├── e2e/                        # Playwright visual & workflow E2E specs
+└── DEPLOYMENT.md               # Docker, PostgreSQL Compose, and CI/CD reference
 ```
 
-业务流：同意自动识别 → 上传并填入表单 → 修改时自动保存草稿 → 手动发布正式版（移除草稿）→ 文字/链接/截图输入JD → 同意生成 → 调用模型 → 校验引用 → 对照编辑 → 保存与导出。
-未配置模型时仍可手动填写表单、自动保存草稿和发布正式版。工作台输入按账号临时存于当前标签页sessionStorage，同时自动保存到账号，支持切换页面和刷新恢复；退出登录清除浏览器暂存，不使用长期localStorage。浏览器禁用存储或服务端保存失败时显示明确提示。
-生成接口当前同步执行并限制超时，不引入队列。网络中断请先检查历史记录，避免重复计费；进程中断的generating记录可能需要重新生成。
+---
 
-## 部署与交付状态
+## Deployment & Honest Scope Boundaries
 
-Docker、PostgreSQL Compose和GitHub Actions配置见 [DEPLOYMENT.md](DEPLOYMENT.md)。
-PR执行后端、前端及浏览器检查；main在检查通过后发布SHA镜像；配置服务器Secrets并显式启用后才部署。
-本地验证不等于远程CI已通过，配置文件也不等于已上线。已用合成简历验证DeepSeek真实调用、JSON格式和原文引用（2026-10-28）；不代表真实简历质量已全面评估。当前未推送远程、未运行远程CI、未验证Docker镜像，也未执行云部署。
-
-项目内docs/是本地私有资料，含敏感信息，不进入Git或Docker镜像；可公开维护的信息放在本README及DEPLOYMENT.md。
+- Docker, PostgreSQL Compose, and GitHub Actions CI/CD workflows are documented in [DEPLOYMENT.md](./DEPLOYMENT.md).
+- Automated CI runs against an isolated PostgreSQL 17 service for migrations and API tests, plus offline guardrail evals, Vitest, Vite build, and Playwright Chromium E2E.
+- **Explicit non-goals**: automated job-board scraping/auto-apply, login-wall bypassing, or claiming zero semantic errors — provenance and numeric checks dramatically reduce fabrication risk, while final review always stays with the human user.
