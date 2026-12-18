@@ -137,11 +137,17 @@ class SmtpMailer(Mailer):
         msg["To"] = to_email
         msg.set_content(text)
         msg.add_alternative(html, subtype="html")
-        with smtplib.SMTP(self._host, self._port, timeout=10) as smtp:
-            smtp.starttls()
-            if self._user:
-                smtp.login(self._user, self._password)
-            smtp.send_message(msg)
+        if self._port == 465:
+            with smtplib.SMTP_SSL(self._host, self._port, timeout=10) as smtp:
+                if self._user:
+                    smtp.login(self._user, self._password)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(self._host, self._port, timeout=10) as smtp:
+                smtp.starttls()
+                if self._user:
+                    smtp.login(self._user, self._password)
+                smtp.send_message(msg)
 
 
 def create_mailer(settings) -> Mailer:
