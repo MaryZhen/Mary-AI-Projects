@@ -7,3 +7,5 @@ Object.defineProperty(window, 'matchMedia', { value: () => ({
   addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
 }) });
 global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+const rawComputedStyle = window.getComputedStyle.bind(window);
+window.getComputedStyle = (element: Element) => rawComputedStyle(element);
