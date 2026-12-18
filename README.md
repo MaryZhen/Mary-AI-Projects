@@ -6,6 +6,10 @@ A production-oriented, **fact-grounded bilingual (EN / ZH) AI resume tailoring w
 
 Unlike generic chat wrappers, every AI rewrite is constrained to a structured JSON contract, bound to a deterministic source block (`source_id`), verified against fabricated metrics, streamed over a 5-stage SSE pipeline with `AbortController` cancellation, and exported cleanly to 5 executive Word (`.docx`) templates or selectable-text vector PDF.
 
+> **Live Demo**: http://43.153.119.205/
+> - **Zero-signup walkthrough**: Switch to **EN** at the top right and click **Free Trial** to load a synthetic Senior Engineer resume + target JD immediately.
+> - **Public demo safeguards**: Guest sessions include 2 free live AI generations (protected by per-IP & global daily quotas). Served over HTTP preview until a custom HTTPS domain is bound.
+
 ---
 
 ## Engineering Highlights
