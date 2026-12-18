@@ -29,6 +29,7 @@ export function useResumeEditor() {
   const saved = useRef({ id: context.draft.draftId, revision: Number(context.draft.serverRevision) || 1, signature: '' });
   const formal = useRef<Resume | null>(null);
   const opened = useRef('');
+  const mounted = useRef(true);
 
   function edit(change: Partial<WorkspaceDraft>) {
     latest.current = { ...latest.current, ...change };
@@ -38,8 +39,10 @@ export function useResumeEditor() {
     edit({ title: record.title, content: record.content, sourceDocumentJson: record.source_document ? JSON.stringify(record.source_document) : '', draftId: record.id, serverRevision: String(record.revision), resumeId: record.parent_resume_id || '' });
     saved.current = { id: record.id, revision: record.revision, signature: signature(latest.current) };
     opened.current = `draft:${record.id}`;
-    setParams({ draftId: record.id }, { replace: true });
-    setStatus('saved');
+    if (mounted.current) {
+      setParams({ draftId: record.id }, { replace: true });
+      setStatus('saved');
+    }
     cache.invalidateQueries({ queryKey: ['history'] });
   }
   const targetDraft = params.get('draftId');
@@ -50,7 +53,6 @@ export function useResumeEditor() {
     const resumeId = targetResume || (!draftId ? latest.current.resumeId : '');
     const key = draftId ? `draft:${draftId}` : resumeId ? `resume:${resumeId}` : 'new';
     if (opened.current === key) { setReady(true); return; }
-    opened.current = key;
     setReady(false);
     setError('');
     (async () => {
@@ -61,6 +63,7 @@ export function useResumeEditor() {
           const local = latest.current;
           if (local.draftId === draftId && Number(local.serverRevision) === record.revision) {
             saved.current = { id: draftId, revision: record.revision, signature: JSON.stringify({ title: record.title, content: record.content, source_document: record.source_document }) };
+            opened.current = key;
           } else if (local.draftId === draftId && local.sourceDocumentJson && Number(local.serverRevision) !== record.revision) {
             throw new Error('草稿已在其他页面更新。当前输入仍保留，请新建草稿或从历史重新打开以核对。');
           } else adopt(record);
@@ -73,7 +76,10 @@ export function useResumeEditor() {
             formal.current = record;
             edit({ title: record.title, content: record.content, sourceDocumentJson: record.source_document ? JSON.stringify(record.source_document) : '', resumeId, draftId: '', serverRevision: '', fileName: '' });
             saved.current = { id: '', revision: 1, signature: signature(latest.current) };
+            opened.current = key;
           }
+        } else {
+          opened.current = key;
         }
         if (active) setReady(true);
       } catch (failure) { if (active) { setError(errorText(failure)); setStatus('error'); } }
@@ -90,8 +96,7 @@ export function useResumeEditor() {
     if (saved.current.signature === stamp) {
       return saved.current.id ? { ...body, id: saved.current.id, revision: saved.current.revision, parent_resume_id: snapshot.resumeId || null, created_at: 0 } : null;
     }
-    setStatus('saving');
-    setError('');
+    if (mounted.current) { setStatus('saving'); setError(''); }
     const task = saved.current.id
       ? api<ResumeDraft>(`/resume-drafts/${saved.current.id}`, { method: 'PATCH', body: JSON.stringify({ ...body, revision: saved.current.revision }) })
       : post<ResumeDraft>('/resume-drafts', { ...body, parent_resume_id: snapshot.resumeId || null });
@@ -101,19 +106,25 @@ export function useResumeEditor() {
       saved.current = { id: record.id, revision: record.revision, signature: stamp };
       edit({ draftId: record.id, serverRevision: String(record.revision) });
       opened.current = `draft:${record.id}`;
-      setParams({ draftId: record.id }, { replace: true });
-      setStatus('saved');
+      if (mounted.current) {
+        setParams({ draftId: record.id }, { replace: true });
+        setStatus('saved');
+      }
       cache.invalidateQueries({ queryKey: ['history'] });
       return record;
-    } catch (failure) { setStatus('error'); setError(errorText(failure)); throw failure; }
+    } catch (failure) { if (mounted.current) { setStatus('error'); setError(errorText(failure)); } throw failure; }
     finally { inFlight.current = null; }
   }
   const saveRef = useRef(saveNow);
   saveRef.current = saveNow;
   const readyRef = useRef(ready);
   readyRef.current = ready;
-  useEffect(() => () => {
-    if (readyRef.current) void saveRef.current().catch(() => {});
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (readyRef.current) void saveRef.current().catch(() => {});
+    };
   }, []);
   const currentSignature = signature(context.draft);
   useEffect(() => {
@@ -152,12 +163,35 @@ export function useResumeEditor() {
     setParams({}, { replace: true });
     setError(''); setStatus('idle'); setReady(true);
   }
+  function adoptFormal(record: Resume, jobDescription?: string) {
+    formal.current = record;
+    const next: Partial<WorkspaceDraft> = {
+      title: record.title,
+      content: record.content,
+      sourceDocumentJson: record.source_document ? JSON.stringify(record.source_document) : '',
+      resumeId: record.id,
+      draftId: '',
+      serverRevision: '',
+      fileName: '',
+    };
+    if (typeof jobDescription === 'string') next.job_description = jobDescription;
+    edit(next);
+    saved.current = { id: '', revision: 1, signature: signature(latest.current) };
+    opened.current = `resume:${record.id}`;
+    if (mounted.current) {
+      setParams({ resumeId: record.id }, { replace: true });
+      setError('');
+      setStatus('saved');
+      setReady(true);
+    }
+    cache.invalidateQueries({ queryKey: ['history'] });
+  }
   async function forkLocal() {
     const snapshot = latest.current;
     reset({ title: snapshot.title, content: snapshot.content, sourceDocumentJson: snapshot.sourceDocumentJson });
     await saveNow();
   }
   const dirty = currentSignature !== saved.current.signature;
-  return { draft: context.draft, document: readDocument(context.draft.sourceDocumentJson), ready, status, error, setError, paused, setPaused, edit, reset, saveNow, recognize, publish, forkLocal, dirty, storageAvailable: context.storageAvailable,
+  return { draft: context.draft, document: readDocument(context.draft.sourceDocumentJson), ready, status, error, setError, paused, setPaused, edit, reset, adoptFormal, saveNow, recognize, publish, forkLocal, dirty, storageAvailable: context.storageAvailable,
     formalId: !context.draft.draftId && !dirty ? context.draft.resumeId : '' };
 }

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('review source structure before tailoring and retain the uploaded text', async ({ page, request }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`source-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -31,7 +31,10 @@ test('review source structure before tailoring and retain the uploaded text', as
 
 test('register, upload, generate, edit, export, history and logout', async ({ page, request }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(8, 9, 10)');
+  await expect(page.getByRole('heading', { name: '登录 Job Resume AI' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/login-dark.png' });
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`e2e-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -111,6 +114,9 @@ test('register, upload, generate, edit, export, history and logout', async ({ pa
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByLabel(`${name}样式示意`)).toContainText('本人确认的新增内容');
     const preview = page.getByLabel(`${name}样式示意`);
+    await expect(preview).toHaveClass(/resume-a4-paper/);
+    await expect(preview).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(preview).toHaveCSS('color', 'rgb(17, 24, 39)');
     await expect(preview.locator('strong').filter({ hasText: '工作内容：' })).toHaveCount(2);
     await expect(preview.locator('.resume-item-marker')).toHaveCount(2);
     const entry = preview.locator('p').filter({ hasText: '另一示例公司 | 工程师 | 2023—至今' });
@@ -121,8 +127,11 @@ test('register, upload, generate, edit, export, history and logout', async ({ pa
   await page.getByLabel('紧凑高效样式示意').scrollIntoViewIfNeeded();
   await expect(page.getByLabel('紧凑高效样式示意')).toBeVisible();
   expect(await page.locator('main').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await page.locator('.linear-paper-scroll').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/resume-templates-mobile.png' });
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByText('原始确认文本', { exact: true })).toBeVisible();
+  expect(await page.locator('.linear-paper-scroll').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await page.getByRole('group', { name: '简历模板' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/resume-editor.png', fullPage: true });
   const download = page.waitForEvent('download');
@@ -131,12 +140,12 @@ test('register, upload, generate, edit, export, history and logout', async ({ pa
   await page.getByRole('link', { name: '历史记录', exact: true }).click();
   await expect(page.getByText('已生成', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^退\s*出$/ }).click();
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Job Resume AI' })).toBeVisible();
 });
 
 test('unverified numeric claims use source text and show a visible warning', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`numeric-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -162,7 +171,7 @@ test('job link and screenshot extraction fill an editable JD and support appendi
   await page.route('**/api/jobs/from-link', (route) => route.fulfill({ json: { content: '岗位职责：开发React业务产品；任职要求：熟悉TypeScript、SQL和自动化测试。' } }));
   await page.route('**/api/jobs/from-screenshot', (route) => route.fulfill({ json: { content: '截图要求：能独立开发Python API并参与团队协作。' } }));
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`job-input-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -182,7 +191,7 @@ test('job link and screenshot extraction fill an editable JD and support appendi
 
 test('invalid file shows actionable error', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`bad-file-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -197,7 +206,7 @@ test('manual form autosaves without a model, publishes and keeps formal edits pr
     provider_notice: '未配置模型', daily_limit: 5,
   } }));
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`draft-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -228,13 +237,13 @@ test('manual form autosaves without a model, publishes and keeps formal edits pr
   expect(saved).toHaveLength(1);
   expect(saved[0].source_document.personal.name).toBe('修改中的姓名');
   await page.getByRole('button', { name: /^退\s*出$/ }).click();
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Job Resume AI' })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith('job-resume:workspace:')))).toHaveLength(0);
 });
 
 test('temporary session refresh failure can be retried without losing input', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`refresh-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -255,7 +264,7 @@ test('temporary session refresh failure can be retried without losing input', as
 test('responsive sidebar supports route selection, drawer navigation and resizing', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`sidebar-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
@@ -278,6 +287,8 @@ test('responsive sidebar supports route selection, drawer navigation and resizin
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // Wait for the entrance transition before taking an animation-disabled screenshot.
+  await expect.poll(async () => (await drawer.boundingBox())?.x).toBe(0);
   await page.screenshot({ path: 'test-results/sidebar-mobile.png', fullPage: true, animations: 'disabled' });
   await drawer.getByRole('link', { name: '创建简历' }).click();
   await expect(drawer).not.toBeVisible();
@@ -300,10 +311,11 @@ test('responsive sidebar supports route selection, drawer navigation and resizin
 test('fixed header and footer leave an independently scrolling content area', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await page.getByRole('button', { name: '还没有账号？创建账号' }).click();
+  await page.getByRole('button', { name: '还没有账号？去注册' }).click();
   await page.getByLabel('邮箱', { exact: true }).fill(`layout-${Date.now()}@example.com`);
   await page.getByLabel('密码', { exact: true }).fill('example-password-123');
   await page.getByRole('button', { name: '注册并进入' }).click();
+  await expect(page.getByRole('heading', { name: '创建简历', exact: true })).toBeAttached();
   const head = page.getByRole('banner');
   const content = page.getByRole('main');
   const foot = page.getByRole('contentinfo');

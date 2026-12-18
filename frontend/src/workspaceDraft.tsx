@@ -1,4 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import type { Resume } from './api';
 
 export type WorkspaceDraft = {
   title: string;
@@ -30,6 +31,20 @@ function readDraft(userId: string): WorkspaceDraft {
 
 export function clearWorkspaceDraft(userId: string) {
   try { sessionStorage.removeItem(storageKey(userId)); } catch { /* Storage can be disabled. */ }
+}
+
+export function seedWorkspaceSample(userId: string, resume: Resume, jobDescription: string) {
+  const seeded: WorkspaceDraft = {
+    title: resume.title,
+    content: resume.content,
+    job_description: jobDescription,
+    resumeId: resume.id,
+    fileName: '',
+    sourceDocumentJson: resume.source_document ? JSON.stringify(resume.source_document) : '',
+    draftId: '',
+    serverRevision: '',
+  };
+  try { sessionStorage.setItem(storageKey(userId), JSON.stringify(seeded)); } catch { /* Storage can be disabled. */ }
 }
 
 type DraftContextValue = {
