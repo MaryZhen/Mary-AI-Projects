@@ -28,6 +28,8 @@ if __name__ == "__main__":
             _env_file=None,
             database_url=f"sqlite:///{Path(temporary).as_posix()}/test.db",
             model_provider_notice="自动化测试专用固定替身，不调用真实模型",
+            daily_ip_register_limit=50,
+            daily_ip_generation_limit=50,
         )
         app = create_app(settings, serve_frontend=False)
         Base.metadata.create_all(app.state.engine)

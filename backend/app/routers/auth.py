@@ -3,6 +3,7 @@
 import hmac
 import secrets
 import time
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import delete, select
@@ -11,9 +12,20 @@ from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, token_hash, verify_password
 from app.dependencies import get_current_user, get_db
-from app.models.entities import LoginSession, Resume, User
-from app.schemas.resume import Credentials, TrialSessionResponse, UserResponse
-from app.services.generation import client_ip_from_request, trial_remaining_today
+from app.models.entities import LoginSession, PasswordResetToken, Resume, User
+from app.schemas.resume import (
+    Credentials,
+    ForgotPasswordInput,
+    ResetPasswordInput,
+    TrialSessionResponse,
+    UserResponse,
+)
+from app.services.generation import (
+    QuotaExceeded,
+    client_ip_from_request,
+    consume_register_ip_quota,
+    trial_remaining_today,
+)
 from app.services.trial_sample import get_trial_sample
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -83,6 +95,10 @@ def register(
     ):
         raise HTTPException(403, "邀请码不正确")
     user = User(email=payload.email, password_hash=hash_password(payload.password))
+    try:
+        consume_register_ip_quota(db, settings, client_ip_from_request(request))
+    except QuotaExceeded as exc:
+        raise HTTPException(429, str(exc)) from None
     db.add(user)
     try:
         db.commit()
@@ -196,3 +212,92 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     )
     db.commit()
     response.delete_cookie("session", path="/api")
+
+
+def _check_reset_rate(request: Request, email: str):
+    now = time.monotonic()
+    attempts = request.app.state.reset_attempts
+    if len(attempts) > 2000:
+        for key in list(attempts):
+            if not attempts[key] or attempts[key][-1] < now - 3600:
+                del attempts[key]
+    ip_key = f"ip:{client_ip_from_request(request)}"
+    ip_recent = [t for t in attempts.get(ip_key, []) if t > now - 3600]
+    if len(ip_recent) >= 10:
+        raise HTTPException(429, "重置邮件请求过于频繁，请稍后再试")
+    email_key = f"em:{token_hash(email)[:24]}"
+    email_recent = [t for t in attempts.get(email_key, []) if t > now - 60]
+    if email_recent:
+        raise HTTPException(429, "请勿重复提交，请 1 分钟后再试")
+    attempts[ip_key] = ip_recent + [now]
+    attempts[email_key] = [now]
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordInput,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Anti-enumeration reset request with 60s email cooldown & hashed TTL token."""
+    _check_reset_rate(request, payload.email)
+    settings = request.app.state.settings
+    now = int(time.time())
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is not None and not user.is_guest:
+        raw_token = secrets.token_urlsafe(32)
+        ttl = settings.password_reset_ttl_seconds
+        db.execute(
+            delete(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None),
+            )
+        )
+        db.add(
+            PasswordResetToken(
+                token_hash=token_hash(raw_token),
+                user_id=user.id,
+                expires_at=now + ttl,
+                created_at=now,
+            )
+        )
+        db.commit()
+        base = settings.public_url.rstrip("/")
+        reset_url = f"{base}/?{urlencode({'resetToken': raw_token})}"
+        try:
+            request.app.state.mailer.send_password_reset(
+                user.email, reset_url, max(1, ttl // 60), payload.lang
+            )
+        except Exception:
+            # Never leak mailer error details or account existence.
+            raise HTTPException(503, "邮件服务暂时不可用，请稍后重试") from None
+    return {
+        "detail": (
+            "如果该邮箱已注册，重置密码链接已发送至您的邮箱，请在有效期内完成重置。"
+        )
+    }
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordInput,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Consume single-use hashed token, update password, and revoke sessions."""
+    check_login_rate(request)
+    now = int(time.time())
+    row = db.get(PasswordResetToken, token_hash(payload.token))
+    if row is None or row.used_at is not None or row.expires_at <= now:
+        raise HTTPException(400, "重置链接无效或已过期，请重新申请")
+    user = db.get(User, row.user_id)
+    if user is None or user.is_guest:
+        raise HTTPException(400, "重置链接无效或已过期，请重新申请")
+    user.password_hash = hash_password(payload.password)
+    row.used_at = now
+    # Revoke every active session for this user on password change.
+    db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    db.commit()
+    response.delete_cookie("session", path="/api")
+    return {"detail": "密码已重置，请使用新密码登录"}

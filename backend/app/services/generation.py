@@ -33,6 +33,40 @@ def trial_ip_scope(client_ip: str) -> str:
     return f"ip:{token_hash(f'trial-ip:{client_ip or "unknown"}')[:56]}"
 
 
+def formal_ip_scope(client_ip: str) -> str:
+    return f"fip:{token_hash(f'formal-ip:{client_ip or "unknown"}')[:55]}"
+
+
+def register_ip_scope(client_ip: str) -> str:
+    return f"reg:{token_hash(f'register-ip:{client_ip or "unknown"}')[:55]}"
+
+
+def consume_register_ip_quota(db, settings, client_ip: str = ""):
+    """Limit new account registrations per IP-hash per UTC day when quotas are on."""
+    if not settings.quota_enabled:
+        return
+    today = datetime.now(UTC).date().isoformat()
+    scope = register_ip_scope(client_ip)
+    _ensure_trial_scope(db, scope)
+    updated = db.execute(
+        update(TrialQuota)
+        .where(
+            TrialQuota.scope_key == scope,
+            or_(
+                TrialQuota.day != today,
+                TrialQuota.used < settings.daily_ip_register_limit,
+            ),
+        )
+        .values(
+            day=today,
+            used=case((TrialQuota.day != today, 1), else_=TrialQuota.used + 1),
+        )
+    ).rowcount
+    if not updated:
+        db.rollback()
+        raise QuotaExceeded("今日当前网络注册次数已达上限，请明天再试")
+
+
 def _ensure_trial_scope(db, scope_key: str):
     if db.get(TrialQuota, scope_key) is not None:
         return
@@ -146,6 +180,8 @@ def consume_quota(db, user_or_id: User | str, settings, client_ip: str = ""):
         return
     user_id = user.id if user is not None else user_or_id
     today = datetime.now(UTC).date().isoformat()
+    ip_scope = formal_ip_scope(client_ip)
+    _ensure_trial_scope(db, ip_scope)
     user_updated = db.execute(
         update(User)
         .where(
@@ -155,6 +191,20 @@ def consume_quota(db, user_or_id: User | str, settings, client_ip: str = ""):
         .values(
             quota_day=today,
             quota_used=case((User.quota_day != today, 1), else_=User.quota_used + 1),
+        )
+    ).rowcount
+    ip_updated = db.execute(
+        update(TrialQuota)
+        .where(
+            TrialQuota.scope_key == ip_scope,
+            or_(
+                TrialQuota.day != today,
+                TrialQuota.used < settings.daily_ip_generation_limit,
+            ),
+        )
+        .values(
+            day=today,
+            used=case((TrialQuota.day != today, 1), else_=TrialQuota.used + 1),
         )
     ).rowcount
     global_updated = db.execute(
@@ -170,8 +220,10 @@ def consume_quota(db, user_or_id: User | str, settings, client_ip: str = ""):
             used=case((GlobalQuota.day != today, 1), else_=GlobalQuota.used + 1),
         )
     ).rowcount
-    if not user_updated or not global_updated:
+    if not user_updated or not ip_updated or not global_updated:
         db.rollback()
+        if not ip_updated and user_updated and global_updated:
+            raise QuotaExceeded("今日当前网络生成次数已达上限，请明天再试")
         raise QuotaExceeded("今日生成额度已用完，请明天再试")
 
 

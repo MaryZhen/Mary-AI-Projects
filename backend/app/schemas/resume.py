@@ -22,6 +22,29 @@ class Credentials(BaseModel):
         return value
 
 
+class ForgotPasswordInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    lang: Literal["zh", "en"] = "zh"
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if "@" not in value or " " in value:
+            raise ValueError("请输入有效邮箱")
+        return value
+
+
+class ResetPasswordInput(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("token", mode="before")
+    @classmethod
+    def strip_token(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str

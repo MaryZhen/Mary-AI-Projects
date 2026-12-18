@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.security import hash_password
 from app.db.session import create_session_factory
 from app.integrations.llm import ResumeGenerator
+from app.integrations.mailer import create_mailer
 from app.routers.auth import router as auth_router
 from app.routers.drafts import router as draft_router
 from app.routers.generations import router as generation_router
@@ -42,7 +43,9 @@ def create_app(
     application.state.engine = engine
     application.state.sessions = sessions
     application.state.generator = ResumeGenerator(settings)
+    application.state.mailer = create_mailer(settings)
     application.state.login_attempts = {}
+    application.state.reset_attempts = {}
     application.state.dummy_password_hash = hash_password("not-a-real-account-password")
 
     @application.middleware("http")
@@ -109,6 +112,7 @@ def create_app(
             else None,
             "trial_enabled": settings.trial_enabled,
             "trial_limit": settings.trial_user_limit,
+            "email_reset_configured": bool(application.state.mailer.configured),
         }
 
     for router in [

@@ -16,7 +16,7 @@ Unlike generic chat wrappers, every AI rewrite is constrained to a structured JS
 | **Streaming & Resilience** | `POST /api/generations/stream` (5-stage typed SSE pipeline + `AbortController` clean DB rollback), bounded exponential backoff on 429/5xx, optional fallback LLM route | Zero zombie `generating` rows on abort; never retries non-retryable 4xx / schema rejections |
 | **Observability & Readiness** | Global `X-Request-ID` tracing, PII-safe structured JSON request logs, per-generation `metrics` persistence (latency, stage timings, tokens, guardrail stats), `/api/health/ready` | Full telemetry card surfaced in the Result workbench (`Match Analysis` tab) |
 | **Frontend Workbench Craft** | `100vh` split refinement workbench, zero-dependency bilingual LCS Word Diff + one-click restore, real-time client-side ATS keyword matcher (0 LLM cost), Undo/Redo snapshot stack (`Ctrl+Z/Y/S`), A4 `ResizeObserver` pagination guides + vector PDF print | Entry JS chunk reduced **97.6%** (`1,216.45 kB` → `29.09 kB` via `React.lazy` + `manualChunks`) |
-| **Security & Anti-Abuse** | Pre-send contact PII redaction, HttpOnly cookie sessions + custom CSRF header, SSRF DNS-pinned URL fetching, 3-layer atomic SQL guest-trial quota (user / IP-hash / global pool) | Zero plaintext IPs or raw resumes stored in logs; optimistic locking (`revision`) on edits & draft publishing |
+| **Security & Anti-Abuse** | Pre-send contact PII redaction, HttpOnly cookie sessions + custom CSRF header, anti-enumeration email password reset (single-use SHA-256 tokens + full session revocation via Resend/SMTP), SSRF DNS-pinned URL fetching, multi-layer atomic SQL quotas (user / IP-hash register & generation / global caps) | Zero plaintext IPs or raw resumes stored in logs; optimistic locking (`revision`) on edits & draft publishing |
 | **True Bilingual UX (`EN` / `ZH`)** | One-click UI toggle syncing Ant Design locales, English/Chinese guest demo resumes (`?lang=en`), bilingual LLM output (`output_lang`), A4 preview headings, and `.docx` export (`?lang=en`) | Tested end-to-end across Vitest, Pytest, and Playwright (`1280×720` & `1440×900`) |
 
 ---
@@ -152,7 +152,7 @@ npm run test:e2e
 │   │   ├── schemas/            # Strict Pydantic v2 contracts
 │   │   └── services/           # SSE pipeline, guardrails, OCR, 5 DOCX templates
 │   ├── evals/                  # Zero-cost offline AI guardrail benchmark suite
-│   ├── migrations/             # Alembic schema migrations (0001..0007)
+│   ├── migrations/             # Alembic schema migrations (0001..0008)
 │   └── tests/                  # Pytest API, migration, streaming & eval tests
 ├── frontend/src/
 │   ├── components/             # AppShell, ResumeDetailDrawer, StructuredResumeEditor, ResumeTemplates

@@ -34,6 +34,15 @@ class LoginSession(Base):
     expires_at: Mapped[int] = mapped_column(Integer)
 
 
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[int] = mapped_column(Integer)
+    used_at: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    created_at: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
 class Resume(Base):
     __tablename__ = "resumes"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
